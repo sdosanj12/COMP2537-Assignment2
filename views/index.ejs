@@ -1,16 +1,41 @@
-<%- include("templates/header") %> 
-    <h1>Hello World!</h1>
-    <a href="/about?color=blue">About (Blue)</a><br>
-    <a href="/about?color=orange">About (Orange)</a><br>
-    <a href="/cat/1">Cat 1</a><br>
-    <a href="/cat/2">Cat 2</a><br>
-    <a href="/cat/3">Cat 3?</a><br>
-    <a href="/dne">Broken Link (goes to 404 page)</a><br>
-    <a href="/contact">Contact Form</a><br>
-    <a href="/createUser">Create User</a><br>
-    <a href="/login">Login</a><br>
-    <a href="/loggedin">Logged In Page</a><br>
-    <a href="/nosql-injection">NoSQL Injection Example</a><br>
-    <a href="/logout">Logout</a><br>
-    <a href="/admin">Admin Page</a><br>
-<%- include("templates/footer") %> 
+<%- include('templates/header') %>
+
+<div class="row justify-content-center">
+  <div class="col-md-8 col-lg-6 text-center py-5">
+    <% if (user) { %>
+      <div class="card shadow-sm border-0">
+        <div class="card-body p-5">
+          <i class="bi bi-emoji-smile display-1 text-warning"></i>
+          <h1 class="card-title mt-3">Hello, <%= user.name %>!</h1>
+          <p class="card-text text-muted">Welcome back. What would you like to do?</p>
+          <div class="d-grid gap-2 d-sm-flex justify-content-sm-center mt-4">
+            <a href="/members" class="btn btn-primary btn-lg px-4">
+              <i class="bi bi-images me-2"></i>Go to Members Area
+            </a>
+            <a href="/logout" class="btn btn-outline-secondary btn-lg px-4">
+              <i class="bi bi-box-arrow-right me-2"></i>Logout
+            </a>
+          </div>
+        </div>
+      </div>
+    <% } else { %>
+      <div class="card shadow-sm border-0">
+        <div class="card-body p-5">
+          <i class="bi bi-house-heart display-1 text-primary"></i>
+          <h1 class="card-title mt-3">Welcome to MyApp</h1>
+          <p class="card-text text-muted">Create an account or log in to access the members area.</p>
+          <div class="d-grid gap-2 d-sm-flex justify-content-sm-center mt-4">
+            <a href="/signup" class="btn btn-primary btn-lg px-4">
+              <i class="bi bi-person-plus me-2"></i>Sign Up
+            </a>
+            <a href="/login" class="btn btn-outline-primary btn-lg px-4">
+              <i class="bi bi-box-arrow-in-right me-2"></i>Log In
+            </a>
+          </div>
+        </div>
+      </div>
+    <% } %>
+  </div>
+</div>
+
+<%- include('templates/footer') %>

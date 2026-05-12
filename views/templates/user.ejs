@@ -1,1 +1,22 @@
-<li> <%= user.username %> </li>
+<tr>
+  <td class="align-middle">
+    <i class="bi bi-person-circle me-2 text-secondary"></i>
+    <%= user.name %>
+  </td>
+  <td class="align-middle"><%= user.email %></td>
+  <td class="align-middle">
+    <% if (user.user_type === 'admin') { %>
+      <span class="badge bg-danger">admin</span>
+    <% } else { %>
+      <span class="badge bg-secondary">user</span>
+    <% } %>
+  </td>
+  <td class="align-middle">
+    <a href="/admin/promote/<%= encodeURIComponent(user.email) %>" class="btn btn-sm btn-success me-1">
+      <i class="bi bi-arrow-up-circle"></i> Promote to Admin
+    </a>
+    <a href="/admin/demote/<%= encodeURIComponent(user.email) %>" class="btn btn-sm btn-warning">
+      <i class="bi bi-arrow-down-circle"></i> Demote to User
+    </a>
+  </td>
+</tr>

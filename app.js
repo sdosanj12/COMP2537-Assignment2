@@ -1,283 +1,152 @@
-require('./utils.js');
-require('dotenv').config(); 
+require('dotenv').config();
 const express = require('express');
 const session = require('express-session');
 const MongoStore = require('connect-mongo');
+const { MongoClient } = require('mongodb');
 const bcrypt = require('bcrypt');
-const saltRounds = 12;
+const Joi = require('joi');
 
 const app = express();
-
-const Joi = require("joi");
-const mongoSanitizer = require('mongo-sanitizer').default;
-//import mongoSanitizer from 'mongo-sanitizer';
-
 const PORT = process.env.PORT || 3000;
-const expireTime = 24 * 60 * 60 * 1000; //expires after 1 day  (hours * minutes * seconds * millis)
+const SALT_ROUNDS = 12;
 
-/* secret information section */
-const mongodb_host = process.env.MONGODB_HOST;
-const mongodb_user = process.env.MONGODB_USER;
-const mongodb_password = process.env.MONGODB_PASSWORD;
-const mongodb_user_database = process.env.MONGODB_USER_DATABASE;
-const mongodb_session_database = process.env.MONGODB_SESSION_DATABASE;
-const mongodb_session_secret = process.env.MONGODB_SESSION_SECRET;
+// Build the URI from the separate .env parts
+const mongoURI = `mongodb+srv://${process.env.MONGODB_USER}:${process.env.MONGODB_PASSWORD}@${process.env.MONGODB_HOST}/`;
 
-const node_session_secret = process.env.NODE_SESSION_SECRET;
-/* END secret section */
-
-const {database} = include('databaseConnection');
-const userCollection = database.db(mongodb_user_database).collection('users');
+let db;
+async function connectDB() {
+  const client = new MongoClient(mongoURI);
+  await client.connect();
+  db = client.db(process.env.MONGODB_USER_DATABASE);
+  console.log('Connected to MongoDB');
+}
+connectDB().catch(console.error);
 
 app.set('view engine', 'ejs');
-app.use(express.urlencoded({extended: false}));
-app.use(express.json());
+app.use(express.urlencoded({ extended: true }));
+app.use(express.static('public'));
 
-app.use(mongoSanitizer(
-    { replaceWith: '_'}
-));
+app.use(session({
+  secret: process.env.NODE_SESSION_SECRET,
+  resave: false,
+  saveUninitialized: false,
+  store: MongoStore.create({
+    mongoUrl: mongoURI,
+    dbName: process.env.MONGODB_SESSION_DATABASE,
+    collectionName: 'sessions',
+    ttl: 60 * 60,
+  }),
+  cookie: { maxAge: 1000 * 60 * 60 },
+}));
 
-var mongoStore = MongoStore.create({
-	mongoUrl: `mongodb+srv://${mongodb_user}:${mongodb_password}@${mongodb_host}/${mongodb_session_database}`,
-	crypto: {
-		secret: mongodb_session_secret
-	}
-});
-
-app.use(session({ 
-    secret: node_session_secret,
-	store: mongoStore, //default is memory store 
-	saveUninitialized: false, 
-	resave: true
-}
-));
-
-function isValidSession(req) {
-    if (req.session.authenticated) {
-        return true;
-    }
-    return false;
+function requireLogin(req, res, next) {
+  if (!req.session.user) return res.redirect('/login');
+  next();
 }
 
-function sessionValidation(req,res,next) {
-    if (isValidSession(req)) {
-        next();
-    }
-    else {
-        res.redirect('/login');
-    }
+function requireAdmin(req, res, next) {
+  if (!req.session.user) return res.redirect('/login');
+  if (req.session.user.user_type !== 'admin') {
+    return res.status(403).render('403');
+  }
+  next();
 }
 
-function isAdmin(req) {
-    if (req.session.user_type == 'admin') {
-        return true;
-    }
-    return false;
-}
-
-function adminAuthorization(req, res, next) {
-    if (!isAdmin(req)) {
-        res.status(403);
-        res.render("errorMessage", {error: "Not Authorized"});
-        return;
-    }
-    else {
-        next();
-    }
-}
-
-app.get('/nosql-injection', (req,res) => {
-    res.send(`
-        noSQL injection example:
-        <form action='/nosql-injection' method='post'>
-            <input name='user' type='text' placeholder='user'>
-            <button>Submit</button>
-        </form>
-        <div style='font-family:Helvetica, arial, sans-serif;'>
-            You can use <a href="https://www.postman.com/">Postman <img src="Postman.png" style="height:45px;"/></a> to bypass this form page and perform a NoSQL injection attack.
-            <br>
-            <br>
-            URL: <code>/nosql-injection</code> <br>
-            Method: <code>POST</code> <br>
-            Body (raw: JSON): <code> { "user": "name" } </code> <br>
-            <em>(normal behaviour)</em> <br>
-            <br>
-            <strong>OR</strong> <br>
-            <br>
-            Body (raw: JSON): <code>{ "user": {"$ne": "name"} } </code><br>
-            <em>(NoSQL injection attack)</em> <br>
-            <img src="PostmanSS.png"/>
-        </div>
-        `)
-});
-
-app.post('/nosql-injection', async (req,res) => {
-	var username = req.body.user;
-
-	if (!username) {
-		res.send(`<h3>no user provided - try /nosql-injection?user=name</h3> <h3>or /nosql-injection?user[$ne]=name</h3>`);
-		return;
-	}
-	console.log("user: "+username);
-
-	const schema = Joi.string().max(20).required();
-	const validationResult = schema.validate(username);
-
-	//If we didn't use Joi to validate and check for a valid URL parameter below
-	// we could run our userCollection.find and it would be possible to attack.
-	// A URL parameter of user[$ne]=name would get executed as a MongoDB command
-	// and may result in revealing information about all users or a successful
-	// login without knowing the correct password.
-	if (validationResult.error != null) {  
-        console.log(validationResult.error);
-        res.send("<h1 style='color:darkred;'>A NoSQL injection attack was detected!!</h1>");
-        return;
-	}	
-
-	const result = await userCollection.find({username: username}).project({username: 1, password: 1, _id: 1}).toArray();
-
-	console.log(result);
-
-    res.send(`<h1>Hello ${username}</h1>`);
-});
-
-
-// Routes
 app.get('/', (req, res) => {
-    res.render('index');
+  res.render('index', { user: req.session.user || null });
 });
 
-app.get('/about', (req,res) => {
-    var color = req.query.color;
-
-    res.render('about', {color: color});
+app.get('/signup', (req, res) => {
+  res.render('signup', { error: null });
 });
 
-app.get('/cat/:id', (req,res) => {
-    var cat = req.params.id;
+app.post('/signupSubmit', async (req, res) => {
+  const schema = Joi.object({
+    name:     Joi.string().max(50).required(),
+    email:    Joi.string().email().required(),
+    password: Joi.string().min(6).max(100).required(),
+  });
 
-    res.render('cat', {cat: cat});
+  const { error, value } = schema.validate(req.body, { abortEarly: true });
+  if (error) {
+    return res.render('signup', { error: error.details[0].message });
+  }
+
+  const { name, email, password } = value;
+  const existing = await db.collection('users').findOne({ email });
+  if (existing) {
+    return res.render('signup', { error: 'An account with that email already exists.' });
+  }
+
+  const hashedPassword = await bcrypt.hash(password, SALT_ROUNDS);
+  await db.collection('users').insertOne({ name, email, password: hashedPassword, user_type: 'user' });
+
+  req.session.user = { name, email, user_type: 'user' };
+  res.redirect('/members');
 });
 
-app.get('/contact', (req,res) => {
-    var missingEmail = req.query.missing;
-
-    res.render('contact', {missing: missingEmail});
+app.get('/login', (req, res) => {
+  res.render('login', { error: null });
 });
 
-app.post('/submitEmail', (req,res) => {
-    var email = req.body.email;
-    if (!email) {
-        res.redirect('/contact?missing=1');
-    }
-    else {
-        res.render('submitEmail', {email:email});
-    }
+app.post('/loginSubmit', async (req, res) => {
+  const schema = Joi.object({
+    email:    Joi.string().email().required(),
+    password: Joi.string().max(100).required(),
+  });
+
+  const { error, value } = schema.validate(req.body, { abortEarly: true });
+  if (error) {
+    return res.render('login', { error: 'Invalid email or password.' });
+  }
+
+  const { email, password } = value;
+  const user = await db.collection('users').findOne({ email });
+
+  if (!user || !(await bcrypt.compare(password, user.password))) {
+    return res.render('login', { error: 'Invalid email/password combination.' });
+  }
+
+  req.session.user = { name: user.name, email: user.email, user_type: user.user_type };
+  res.redirect('/members');
 });
 
-app.get('/createUser', (req,res) => {
-    res.render('createUser');
+app.get('/members', requireLogin, (req, res) => {
+  const images = ['fluffy.gif', 'Postman.png', 'socks.gif'];
+  res.render('members', { user: req.session.user, images });
 });
 
-app.post('/submitUser', async (req,res) => {
-    var username = req.body.username;
-    var password = req.body.password;
-
-	const schema = Joi.object(
-		{
-			username: Joi.string().alphanum().max(20).required(),
-			password: Joi.string().max(20).required()
-		});
-	
-	const validationResult = schema.validate({username, password});
-	if (validationResult.error != null) {
-        console.log(validationResult.error);
-        res.redirect("/createUser");
-        return;
-    }
-
-    var hashedPassword = await bcrypt.hash(password, saltRounds);
-	
-	await userCollection.insertOne({username: username, password: hashedPassword, user_type: 'user'});
-	console.log("Inserted user");
-
-    res.render('submitUser');
+app.get('/admin', requireAdmin, async (req, res) => {
+  const users = await db.collection('users').find({}).toArray();
+  res.render('admin', { user: req.session.user, users });
 });
 
-app.get('/login', (req,res) => {
-    res.render('login');
+app.get('/admin/promote/:email', requireAdmin, async (req, res) => {
+  const schema = Joi.object({ email: Joi.string().email().required() });
+  const { error, value } = schema.validate({ email: req.params.email });
+  if (error) return res.redirect('/admin');
+
+  await db.collection('users').updateOne({ email: value.email }, { $set: { user_type: 'admin' } });
+  if (req.session.user.email === value.email) req.session.user.user_type = 'admin';
+  res.redirect('/admin');
 });
 
-app.post('/loggingin', async (req,res) => {
-    var username = req.body.username;
-    var password = req.body.password;
+app.get('/admin/demote/:email', requireAdmin, async (req, res) => {
+  const schema = Joi.object({ email: Joi.string().email().required() });
+  const { error, value } = schema.validate({ email: req.params.email });
+  if (error) return res.redirect('/admin');
 
-	const schema = Joi.string().max(20).required();
-	const validationResult = schema.validate(username);
-	if (validationResult.error != null) {
-        console.log(validationResult.error);
-        res.redirect("/login");
-        return;
-	}
-
-	const result = await userCollection.find({username: username}).project({username: 1, password: 1, user_type: 1, _id: 1}).toArray();
-
-	console.log(result);
-	if (result.length != 1) {
-		console.log("user not found");
-		res.redirect("/login");
-		return;
-	}
-	if (await bcrypt.compare(password, result[0].password)) {
-		console.log("correct password");
-		req.session.authenticated = true;
-		req.session.username = username;
-        req.session.user_type = result[0].user_type;
-		req.session.cookie.maxAge = expireTime;
-
-		res.redirect('/loggedIn');
-		return;
-	}
-	else {
-		console.log("incorrect password");
-		res.redirect("/login");
-		return;
-	}
+  await db.collection('users').updateOne({ email: value.email }, { $set: { user_type: 'user' } });
+  if (req.session.user.email === value.email) req.session.user.user_type = 'user';
+  res.redirect('/admin');
 });
 
-app.use('/loggedin', sessionValidation);
-app.get('/loggedin', (req,res) => {
-    if (!req.session.authenticated) {
-        res.redirect('/login');
-        return;
-    }
-    res.render('loggedin');
+app.get('/logout', (req, res) => {
+  req.session.destroy(() => res.redirect('/'));
 });
 
-app.get('/loggedin/info', (req,res) => {
-    res.render('loggedin-info');
+app.use((req, res) => {
+  res.status(404).render('404');
 });
 
-app.get('/logout', (req,res) => {
-	req.session.destroy();
-
-    res.render('loggedout');
-});
-
-app.get('/admin', sessionValidation, adminAuthorization, async (req,res) => {
-    const result = await userCollection.find().project({username: 1, _id: 1}).toArray();
-
-    res.render("admin", {users: result});
-});
-
-app.use(express.static(__dirname + "/public"));
-
-app.use((req,res) => {
-	res.status(404);
-	res.render('404');
-});
-
-// Start server
-app.listen(PORT, () => {
-    console.log(`Server is running on port ${PORT}`);
-});
+app.listen(PORT, () => console.log(`Server running on http://localhost:${PORT}`));

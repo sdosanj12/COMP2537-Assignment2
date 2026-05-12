@@ -1,0 +1,30 @@
+<%- include('templates/header') %>
+
+<div class="row justify-content-center mb-4">
+  <div class="col-12 text-center">
+    <h1 class="display-5 fw-bold">
+      <i class="bi bi-emoji-heart-eyes text-danger me-2"></i>Hello, <%= user.name %>!
+    </h1>
+    <p class="lead text-muted">Here are some cats to brighten your day 🐱</p>
+    <a href="/logout" class="btn btn-outline-secondary mb-4">
+      <i class="bi bi-box-arrow-right me-2"></i>Sign Out
+    </a>
+  </div>
+</div>
+
+<div class="row g-3">
+  <% images.forEach(function(img) { %>
+    <div class="col-12 col-md-4">
+      <div class="card border-0 shadow-sm h-100">
+        <img
+          src="/<%= img %>"
+          class="card-img-top object-fit-cover"
+          style="height: 260px;"
+          alt="Cat photo"
+        />
+      </div>
+    </div>
+  <% }); %>
+</div>
+
+<%- include('templates/footer') %>
